@@ -542,6 +542,44 @@ final class ActivityTests: XCTestCase {
         XCTAssertEqual(ActivityDescriber.describe(command: "/usr/local/bin/ffmpeg -i a.mov"), "Running ffmpeg")
     }
 
+    func testCommandWordsComeFromCommandsNotFromQuotedText() {
+        // A message that mentions a test or "make" is not a test run or a build.
+        XCTAssertEqual(ActivityDescriber.describe(command: "git commit -m \"Fix flaky test in parser\""), "Committing")
+        XCTAssertEqual(ActivityDescriber.describe(command: "git add -A && git commit -m 'make it faster; add a test for it'"),
+                       "Committing")
+        XCTAssertEqual(ActivityDescriber.describe(command: "gh pr create --title \"Add a test for holds\" --body \"x\""),
+                       "Checking GitHub")
+        XCTAssertEqual(ActivityDescriber.describe(command: "echo \"now run make test\" && git push"), "Pushing")
+        // Quoted arguments of a real test run or build change nothing.
+        XCTAssertEqual(ActivityDescriber.describe(command: "xcodebuild -scheme \"My App\" test"), "Running tests")
+        XCTAssertEqual(ActivityDescriber.describe(command: "cd \"/tmp/my app\" && ./run.sh"), "Running run.sh")
+        XCTAssertEqual(ActivityDescriber.describe(command: "\"/opt/my tools/lint\" Sources"), "Running a command")
+    }
+
+    func testCommandWordsSkipHereDocumentBodies() {
+        let commit = """
+        git commit -m "$(cat <<'EOF'
+        Describe shell commands
+
+        Run make before the test step; then push.
+        EOF
+        )"
+        """
+        XCTAssertEqual(ActivityDescriber.describe(command: commit), "Committing")
+        let script = """
+        python3 - <<'PY'
+        rows = 3  # make test data
+        PY
+        """
+        XCTAssertEqual(ActivityDescriber.describe(command: script), "Running a script")
+    }
+
+    func testAScriptHandedToAShellIsReadAsTheCommand() {
+        XCTAssertEqual(ActivityDescriber.describe(command: "bash -lc \"swift test\""), "Running tests")
+        XCTAssertEqual(ActivityDescriber.describe(command: "timeout 600 /bin/zsh -c 'cd app && npm run build'"), "Building")
+        XCTAssertEqual(ActivityDescriber.describe(command: "./finish.sh -c 'all done'"), "Running finish.sh")
+    }
+
     func testToolsInWords() {
         XCTAssertEqual(ActivityDescriber.describe(toolName: "Edit", input: ["file_path": "/a/b/PanelViews.swift"]), "Editing PanelViews.swift")
         XCTAssertEqual(ActivityDescriber.describe(toolName: "Read", input: [:]), "Reading files")
