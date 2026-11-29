@@ -177,10 +177,12 @@ public enum ActivityDescriber {
         return steps
     }
 
-    /// A shell command in words. Leading `cd …` steps are skipped.
+    /// A shell command in words. Leading `cd …` steps are skipped. Only what
+    /// runs is read, not the text it is given: a commit whose message mentions
+    /// a test is a commit, not a test run.
     public static func describe(command: String?) -> String {
         guard let command, !command.isEmpty else { return "Running a command" }
-        let steps = command
+        let steps = commandsOnly(command)
             .replacingOccurrences(of: "&&", with: "\n")
             .replacingOccurrences(of: ";", with: "\n")
             .components(separatedBy: .newlines)
@@ -218,9 +220,28 @@ public enum ActivityDescriber {
             return "Running a script"
         case "sleep":
             return "Waiting"
+        case "\"\"":
+            // The program's own path was quoted, so its name is gone.
+            return "Running a command"
         default:
             return "Running \(TextUtils.truncate(name, limit: 24))"
         }
+    }
+
+    /// A command without the text it only carries. Here-document bodies are
+    /// removed, a script handed to a shell (`bash -lc "swift test"`) takes the
+    /// place of that shell, and every other quoted argument becomes `""`.
+    static func commandsOnly(_ command: String) -> String {
+        var text = command
+        // <<'EOF' … EOF: keep the rest of the opening line, drop the body.
+        text = text.replacingOccurrences(of: #"(?s)(?<!<)<<(?!<)-?\s*(['"]?)(\w+)\1([^\n]*)\n(?:.*?\n)?[ \t]*\2\b"#,
+                                         with: "$3", options: .regularExpression)
+        text = text.replacingOccurrences(
+            of: #"(?s)(?<![\w.-])(?:\S*/)?(?:bash|sh|zsh)\s+-[a-z]*c\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')"#,
+            with: "$1$2", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"(?s)"(?:[^"\\]|\\.)*"|'[^']*'"#, with: "\"\"",
+                                         options: .regularExpression)
+        return text
     }
 
     private static func commandText(_ value: Any?) -> String? {
