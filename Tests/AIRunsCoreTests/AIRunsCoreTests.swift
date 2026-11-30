@@ -889,6 +889,38 @@ final class TimelineTests: XCTestCase {
         XCTAssertEqual(stats.averageReply ?? 0, 180, accuracy: 0.01)
         XCTAssertEqual(stats.sessionsToday, 2)
     }
+
+    func testStatsSplitWorkByWhoMakesTheTool() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        // Keys as SessionStore writes them: the tool's raw value, then the session.
+        let history: [String: [ActivitySpan]] = [
+            "claude-code:a": [ActivitySpan(kind: .working, start: t(0), end: t(10))],
+            "claude-code:project:chan_example1:cmsg_example1": [ActivitySpan(kind: .working, start: t(15), end: t(20))],
+            "claude-web:b": [ActivitySpan(kind: .working, start: t(20), end: t(24))],
+            "codex:c": [ActivitySpan(kind: .working, start: t(30), end: t(37))],
+            "chatgpt-web:d": [ActivitySpan(kind: .working, start: t(40), end: t(43))],
+        ]
+        let stats = ActivityStats.compute(history: history, now: t(60), window: 3600, bucketCount: 4, calendar: calendar)
+        // Claude Code and claude.ai are Claude's; Codex and ChatGPT are OpenAI's.
+        XCTAssertEqual(stats.toolBuckets.map(\.claude).reduce(0, +), 19, accuracy: 0.01)
+        XCTAssertEqual(stats.toolBuckets.map(\.codex).reduce(0, +), 10, accuracy: 0.01)
+        XCTAssertEqual(stats.toolBuckets[1].claude, 9, accuracy: 0.01)
+        XCTAssertEqual(stats.toolBuckets[2].claude, 0, accuracy: 0.01)
+        XCTAssertEqual(stats.toolBuckets[2].codex, 10, accuracy: 0.01)
+    }
+
+    func testStatsThatDifferOnlyInTheToolSplitAreNotEqual() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let span = ActivitySpan(kind: .working, start: t(10), end: t(20))
+        func stats(_ key: String) -> ActivityStats {
+            ActivityStats.compute(history: [key: [span]], now: t(60), window: 3600, bucketCount: 4, calendar: calendar)
+        }
+        XCTAssertEqual(stats("claude-code:a").buckets.map(\.working), stats("codex:a").buckets.map(\.working))
+        XCTAssertNotEqual(stats("claude-code:a"), stats("codex:a"))
+        XCTAssertEqual(stats("claude-code:a"), stats("claude-code:a"))
+    }
 }
 
 final class RemoveTests: XCTestCase {
