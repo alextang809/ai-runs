@@ -28,7 +28,7 @@ final class CurrentClaudeStoreTests: XCTestCase {
             XCTAssertFalse(row.isDone)
             XCTAssertFalse(row.isIgnored)
             XCTAssertNil(row.alertKind(now: first))
-            XCTAssertNil(SpanKind(row))
+            XCTAssertNil(SpanMark(row))
             XCTAssertEqual(row.nativeView, NativeViewSighting(seenAt: first))
             XCTAssertTrue(row.isProjectConversation)
         }

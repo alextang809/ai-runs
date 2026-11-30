@@ -884,6 +884,44 @@ final class TimelineTests: XCTestCase {
         XCTAssertEqual(workedMinutes(store, at: 60), 60, accuracy: 0.01)
     }
 
+    func testIdleTimeStaysOnTheLifelineAsBackground() {
+        var store = SessionStore()
+        store.apply(ev(.promptStart, 0))
+        store.apply(ev(.turnEnd, 10, tasks: 1))
+        XCTAssertNil(store.lifeline(for: "claude-code:s1", now: t(15)).last?.idle, "Background tasks are work")
+        store.apply(AgentEvent(tool: .claudeCode, kind: .turnEnd, sessionId: "s1", at: t(20), lastMessage: "All done."))
+        let spans = store.lifeline(for: "claude-code:s1", now: t(30))
+        XCTAssertEqual(spans.map(\.kind), [.working, .background, .background])
+        XCTAssertEqual(spans.map(\.idle), [nil, nil, true])
+        XCTAssertEqual(spans[1].end, t(20))
+        XCTAssertEqual(workedMinutes(store, at: 60), 20, accuracy: 0.01)
+    }
+
+    func testAnIdleStretchSavedByAnEarlierVersionEndsOnTheNextLook() {
+        let id = "claude-code:s1"
+        var store = SessionStore()
+        store.apply(ev(.promptStart, 0))
+        store.apply(AgentEvent(tool: .claudeCode, kind: .turnEnd, sessionId: "s1", at: t(10), lastMessage: "All done."))
+        // As saved before idle time had a mark: one open background stretch.
+        store.history = [id: [ActivitySpan(kind: .working, start: t(0), end: t(10)),
+                              ActivitySpan(kind: .background, start: t(10))]]
+        store.pruneStale(now: t(30))
+        XCTAssertEqual(store.history?[id]?.map(\.idle), [nil, nil, true])
+        XCTAssertEqual(store.history?[id]?[1].end, t(30))
+        XCTAssertEqual(workedMinutes(store, at: 60), 30, accuracy: 0.01)
+        store.pruneStale(now: t(40))
+        XCTAssertEqual(store.history?[id]?.count, 3)
+    }
+
+    func testSpansSaveTheIdleMarkOnlyWhenSet() throws {
+        let old = Data(#"{"kind":"background","start":0}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(ActivitySpan.self, from: old).idle)
+        let busy = try JSONEncoder().encode(ActivitySpan(kind: .background, start: t(0)))
+        XCTAssertFalse(String(decoding: busy, as: UTF8.self).contains("idle"))
+        let idle = try JSONEncoder().encode(ActivitySpan(kind: .background, start: t(0), idle: true))
+        XCTAssertEqual(try JSONDecoder().decode(ActivitySpan.self, from: idle).idle, true)
+    }
+
     func testResolveClosesLifelineButKeepsHistory() {
         var store = SessionStore()
         store.apply(ev(.promptStart, 0))
