@@ -44,7 +44,8 @@ extension SpanKind {
 public struct ActivityStats: Equatable, Sendable {
     /// Minutes of work and of waiting per bucket, oldest first.
     public var buckets: [(working: Double, waiting: Double)]
-    /// Minutes agents worked per bucket, split by tool, oldest first.
+    /// Minutes agents worked per bucket, oldest first, split by who makes the
+    /// tool: `claude` is Claude Code and claude.ai, `codex` is Codex and ChatGPT.
     public var toolBuckets: [(claude: Double, codex: Double)] = []
     /// Total time sessions waited on the user since local midnight.
     public var waitedToday: TimeInterval
@@ -54,10 +55,12 @@ public struct ActivityStats: Equatable, Sendable {
     public var sessionsToday: Int
 
     public static func == (lhs: ActivityStats, rhs: ActivityStats) -> Bool {
-        lhs.waitedToday == rhs.waitedToday && lhs.averageReply == rhs.averageReply
-            && lhs.sessionsToday == rhs.sessionsToday
-            && lhs.buckets.map(\.working) == rhs.buckets.map(\.working)
-            && lhs.buckets.map(\.waiting) == rhs.buckets.map(\.waiting)
+        guard lhs.waitedToday == rhs.waitedToday, lhs.averageReply == rhs.averageReply,
+              lhs.sessionsToday == rhs.sessionsToday,
+              lhs.buckets.map(\.working) == rhs.buckets.map(\.working),
+              lhs.buckets.map(\.waiting) == rhs.buckets.map(\.waiting) else { return false }
+        return lhs.toolBuckets.map(\.claude) == rhs.toolBuckets.map(\.claude)
+            && lhs.toolBuckets.map(\.codex) == rhs.toolBuckets.map(\.codex)
     }
 
     public static func compute(history: [String: [ActivitySpan]], now: Date, window: TimeInterval = 2 * 3600,
@@ -72,7 +75,8 @@ public struct ActivityStats: Equatable, Sendable {
         var today = 0
 
         for (key, spans) in history {
-            let isCodex = key.hasPrefix(AgentTool.codex.rawValue + ":")
+            // A key starts with its tool's raw value: "codex:…", "chatgpt-web:…".
+            let isOpenAI = AgentTool(rawValue: String(key.prefix { $0 != ":" }))?.isOpenAI ?? false
             if spans.contains(where: { $0.end(or: now) > midnight }) { today += 1 }
             for span in spans {
                 for index in 0..<bucketCount {
@@ -82,7 +86,7 @@ public struct ActivityStats: Equatable, Sendable {
                     switch span.kind {
                     case .working, .background:
                         buckets[index].working += seconds / 60
-                        if isCodex { toolBuckets[index].codex += seconds / 60 } else { toolBuckets[index].claude += seconds / 60 }
+                        if isOpenAI { toolBuckets[index].codex += seconds / 60 } else { toolBuckets[index].claude += seconds / 60 }
                     case .waiting: buckets[index].waiting += seconds / 60
                     }
                 }
