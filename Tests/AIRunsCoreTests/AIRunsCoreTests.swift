@@ -845,6 +845,45 @@ final class TimelineTests: XCTestCase {
         XCTAssertNil(spans[3].end)
     }
 
+    /// Minutes the header chart shows as agent work in the two hours before `minutes`.
+    private func workedMinutes(_ store: SessionStore, at minutes: Double) -> Double {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let stats = store.stats(now: t(minutes), calendar: calendar)
+        XCTAssertEqual(stats.buckets.map(\.working).reduce(0, +), stats.toolBuckets.map(\.claude).reduce(0, +), accuracy: 0.01)
+        return stats.toolBuckets.map(\.claude).reduce(0, +)
+    }
+
+    func testAFinishedSessionStopsCountingAsWork() {
+        var store = SessionStore()
+        store.apply(ev(.promptStart, 0))
+        store.apply(AgentEvent(tool: .claudeCode, kind: .turnEnd, sessionId: "s1", at: t(10), lastMessage: "All done."))
+        XCTAssertTrue(store.sessions["claude-code:s1"]?.isDone == true)
+        XCTAssertEqual(workedMinutes(store, at: 60), 10, accuracy: 0.01)
+    }
+
+    func testHeldAndIgnoredWaitsDoNotCountAsWork() {
+        var held = SessionStore()
+        held.apply(ev(.promptStart, 0))
+        held.apply(ev(.turnEnd, 10))
+        XCTAssertTrue(held.hold(id: "claude-code:s1", until: t(600), at: t(20)))
+        XCTAssertEqual(workedMinutes(held, at: 60), 10, accuracy: 0.01)
+
+        var ignored = SessionStore()
+        ignored.apply(ev(.promptStart, 0))
+        ignored.apply(ev(.turnEnd, 10))
+        ignored.setIgnored(id: "claude-code:s1", true, at: t(20))
+        XCTAssertTrue(ignored.sessions["claude-code:s1"]?.isIgnored == true)
+        XCTAssertEqual(workedMinutes(ignored, at: 60), 10, accuracy: 0.01)
+    }
+
+    func testBackgroundTasksStillCountAsWork() {
+        var store = SessionStore()
+        store.apply(ev(.promptStart, 0))
+        store.apply(ev(.turnEnd, 10, tasks: 1))
+        XCTAssertEqual(workedMinutes(store, at: 60), 60, accuracy: 0.01)
+    }
+
     func testResolveClosesLifelineButKeepsHistory() {
         var store = SessionStore()
         store.apply(ev(.promptStart, 0))
