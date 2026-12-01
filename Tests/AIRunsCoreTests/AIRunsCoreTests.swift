@@ -223,6 +223,17 @@ final class TextUtilsTests: XCTestCase {
         XCTAssertEqual(TextUtils.truncate("改好了要不要加测试", limit: 3), "改好了…")
     }
 
+    func testTruncateKeepsAWordThatEndsExactlyAtTheLimit() {
+        // The cut falls between two words, so no word is cut in half and none has to go.
+        XCTAssertEqual(TextUtils.truncate("alpha beta gamma delta", limit: 16), "alpha beta gamma…")
+        XCTAssertEqual(TextUtils.truncate("Fix the login bug\nthen ship", limit: 17), "Fix the login bug…")
+        XCTAssertEqual(TextUtils.title(fromPrompt: "Rename the settings window and move the Help tab to the end"),
+                       "Rename the settings window and move the Help tab…")
+        // A cut right after a space still ends at the word before it.
+        XCTAssertEqual(TextUtils.truncate("alpha beta gamma delta", limit: 11), "alpha beta…")
+        XCTAssertEqual(TextUtils.truncate("alpha beta  gamma", limit: 11), "alpha beta…")
+    }
+
     func testProjectNameIsTheLastFolder() {
         XCTAssertEqual(TextUtils.projectName(fromPath: nil), "")
         XCTAssertEqual(TextUtils.projectName(fromPath: ""), "")
