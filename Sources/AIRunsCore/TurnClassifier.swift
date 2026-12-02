@@ -49,8 +49,10 @@ public enum TurnClassifier {
         let asks = tail.contains("?") || tail.contains("？") || contains(lowerTail, askPhrases)
         let offers = contains(lowerTail, offerPhrases)
         let blocked = contains(lowerTail, blockedPhrases)
+        let claims = head + "\n" + lowerTail
         let saysDone = (contains(head, donePhrases) || contains(lowerTail, donePhrases))
-            && !contains(head + "\n" + lowerTail, notDonePhrases)
+            && !contains(claims, notDonePhrases)
+            && claims.range(of: negatedDone, options: .regularExpression) == nil
         let finished = planDone || saysDone
 
         if blocked && !(finished && offers) { return (.needsInput, .message) }
@@ -129,6 +131,14 @@ public enum TurnClassifier {
         "not done", "not finished", "isn't finished", "not complete", "not yet", "still need",
         "未完成", "没完成", "没有完成", "还没", "尚未",
     ]
+
+    /// A completion word with a negation in front of it: "not fixed", "hasn't
+    /// been merged", "unfinished", "没通过". The list above can't hold every
+    /// pair, and a wrong DONE is worse than a REPLIED.
+    static let negatedDone = #"(?:\bnot|n[’']t|\bnever)\s+(?:(?:yet|been|be|fully|quite|all|completely)\s+)*"#
+        + #"(?:done|finished|completed?|pushed|merged|shipped|deployed|ready|fixed|implemented)\b"#
+        + #"|\bun(?:finished|fixed|merged|pushed|implemented|deployed|shipped)\b"#
+        + #"|(?:未|没有?|不)(?:能|全部|完全)*(?:完成|做好|搞定|推送|合并|通过|修好|改好|上线)"#
 
     static let donePhrases = [
         "\\bdone\\b", "finished", "completed", "all tests pass", "tests pass", "pushed", "merged", "shipped",
