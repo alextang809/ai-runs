@@ -1058,6 +1058,24 @@ final class TurnOutcomeTests: XCTestCase {
         XCTAssertEqual(judge("还没完成，接下来会继续。"), .replied)
     }
 
+    func testACompletionWordWithANegationIsNotDone() {
+        XCTAssertEqual(judge("The crash is not fixed; the stack trace points at the cache."), .replied)
+        XCTAssertEqual(judge("I haven't pushed the branch."), .replied)
+        XCTAssertEqual(judge("The change isn’t merged."), .replied)
+        XCTAssertEqual(judge("It has not yet been fully deployed."), .replied)
+        XCTAssertEqual(judge("Two of the five steps are unfinished."), .replied)
+        XCTAssertEqual(judge("测试没通过，我接着看日志。"), .replied)
+        XCTAssertEqual(judge("CI 未通过。"), .replied)
+    }
+
+    func testANegationElsewhereLeavesFinishedWorkDone() {
+        XCTAssertEqual(judge("Fixed the crash and pushed. Nothing else was touched."), .done)
+        XCTAssertEqual(judge("Not only fixed, it is also faster now."), .done)
+        XCTAssertEqual(judge("The fix is merged; the old flag is no longer used."), .done)
+        XCTAssertEqual(judge("已合并，没有其他改动。"), .done)
+        XCTAssertEqual(judge("修好了，不影响其他功能。"), .done)
+    }
+
     func testUnclearIsReplied() {
         XCTAssertEqual(judge("Here is a summary of the module structure and how the pieces fit."), .replied)
         XCTAssertEqual(judge(""), .replied)
