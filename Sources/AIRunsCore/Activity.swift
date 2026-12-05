@@ -280,9 +280,9 @@ extension TextUtils {
     public static func relaySource(in prompt: String?) -> String? {
         guard let prompt else { return nil }
         let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.hasPrefix("<relay") else { return nil }
-        guard let range = trimmed.range(of: #"from="([^"]+)""#, options: .regularExpression) else { return "another agent" }
-        let match = trimmed[range]
-        return String(match.dropFirst(6).dropLast())
+        // Only the opening `<relay …>` tag says who sent it; the text inside can quote anything.
+        guard let tag = trimmed.range(of: #"^<relay(?=[\s>])[^>]*>"#, options: .regularExpression) else { return nil }
+        guard let sender = PromptWrapper.attribute("from", in: String(trimmed[tag])), !sender.isEmpty else { return "another agent" }
+        return sender
     }
 }
