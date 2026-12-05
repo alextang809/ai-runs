@@ -643,6 +643,15 @@ final class ActivityTests: XCTestCase {
         XCTAssertNil(TextUtils.relaySource(in: "fix the bug"))
     }
 
+    func testRelaySourceIsReadFromTheRelayTagOnly() {
+        // A relay that names no sender came from another agent, whatever its text quotes.
+        XCTAssertEqual(TextUtils.relaySource(in: "<relay session=\"s1\">Put <a from=\"menu\"> on the link</relay>"),
+                       "another agent")
+        XCTAssertEqual(TextUtils.relaySource(in: "<relay data-from=\"x\" from=\"coordinator\">go</relay>"), "coordinator")
+        // A tag whose name only starts with "relay" is not a relay.
+        XCTAssertNil(TextUtils.relaySource(in: "<relay-note>kept by hand</relay-note> fix the bug"))
+    }
+
     private func event(_ kind: EventKind, at seconds: TimeInterval, tool: AgentTool = .claudeCode,
                        activity: String? = nil, progress: RunProgress? = nil, prompt: String? = nil,
                        drivenBy: String? = nil) -> AgentEvent {
