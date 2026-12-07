@@ -337,6 +337,8 @@ final class HoldTests: XCTestCase {
     func testTodayNeverMeansTheMiddleOfTheNight() {
         // 6:30 PM: three hours later is 9:30 PM, still this evening.
         XCTAssertEqual(HoldPlan(now: date(2026, 11, 24, 18, 30), calendar: calendar).laterToday, date(2026, 11, 24, 21, 30))
+        // 6:45 PM: 9:45 PM rounds up to 10 PM, the latest Today can mean.
+        XCTAssertEqual(HoldPlan(now: date(2026, 11, 24, 18, 45), calendar: calendar).laterToday, date(2026, 11, 24, 22))
         // 7:30 PM: three hours later is past 10 PM, so it is 9 PM instead.
         let evening = HoldPlan(now: date(2026, 11, 24, 19, 30), calendar: calendar)
         XCTAssertEqual(evening.laterToday, date(2026, 11, 24, 21))
