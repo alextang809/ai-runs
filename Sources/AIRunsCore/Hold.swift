@@ -72,8 +72,10 @@ public struct HoldPlan: Sendable {
 
     public static let laterInterval: TimeInterval = 3 * 3600
     public static let morningHour = 9
-    /// "Today" never means later than this hour; nobody wants a session back at night.
+    /// When three hours from now would be past `latestHour`, "Today" means this
+    /// hour instead, while it is at least an hour away.
     public static let eveningHour = 21
+    /// "Today" never means later than this hour; nobody wants a session back at night.
     static let latestHour = 22
     /// Never closer than this, so a hold always means something.
     static let minimumLead: TimeInterval = 15 * 60
