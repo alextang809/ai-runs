@@ -401,6 +401,23 @@ final class TranscriptReaderTests: XCTestCase {
         XCTAssertEqual(TranscriptReader.toolTitle(at: url), "Login refactor")
     }
 
+    func testALongTranscriptIsReadOnlyAtItsStartAndEnd() throws {
+        let filler = (1...20).map { ["type": "user", "message": ["role": "user", "content": "Filler line \($0) of a long run"]] as [String: Any] }
+        // The newest title sits at the end; the middle is never read.
+        let renamed = try write([["type": "summary", "summary": "Early name"]] + filler
+                                + [["type": "summary", "summary": "Middle name"]] + filler
+                                + [["type": "custom-title", "customTitle": "Chosen name"]])
+        XCTAssertEqual(TranscriptReader.toolTitle(at: renamed, window: 200), "Chosen name")
+        // Nothing at the end: the title from the start stands, even though a newer one is in the middle.
+        let quietEnd = try write([["type": "summary", "summary": "Early name"]] + filler
+                                 + [["type": "summary", "summary": "Middle name"]] + filler)
+        XCTAssertEqual(TranscriptReader.toolTitle(at: quietEnd, window: 200), "Early name")
+        // Under two windows long: the end is read from where the start stopped, so nothing is read twice.
+        let short = try write([["type": "summary", "summary": "Early name"]] + filler.prefix(3)
+                              + [["type": "summary", "summary": "Late name"]])
+        XCTAssertEqual(TranscriptReader.toolTitle(at: short, window: 200), "Late name")
+    }
+
     func testMissingFile() {
         XCTAssertNil(TranscriptReader.firstUserPrompt(at: URL(fileURLWithPath: "/nonexistent/file.jsonl")))
     }
