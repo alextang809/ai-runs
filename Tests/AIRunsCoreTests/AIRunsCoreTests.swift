@@ -418,6 +418,14 @@ final class TranscriptReaderTests: XCTestCase {
         XCTAssertEqual(TranscriptReader.toolTitle(at: short, window: 200), "Late name")
     }
 
+    func testATitleAcrossTheMiddleOfAShortTranscriptIsFound() throws {
+        let filler = (1...4).map { ["type": "user", "message": ["role": "user", "content": "Filler line \($0) of a long run"]] as [String: Any] }
+        // 421 bytes; the title line takes bytes 206–257, across the 230-byte window.
+        let url = try write([["type": "summary", "summary": "Early name"]] + filler.prefix(2)
+                            + [["type": "custom-title", "customTitle": "Chosen name"]] + filler.suffix(2))
+        XCTAssertEqual(TranscriptReader.toolTitle(at: url, window: 230), "Chosen name")
+    }
+
     func testMissingFile() {
         XCTAssertNil(TranscriptReader.firstUserPrompt(at: URL(fileURLWithPath: "/nonexistent/file.jsonl")))
     }
