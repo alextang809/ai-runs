@@ -412,7 +412,7 @@ final class TranscriptReaderTests: XCTestCase {
         let quietEnd = try write([["type": "summary", "summary": "Early name"]] + filler
                                  + [["type": "summary", "summary": "Middle name"]] + filler)
         XCTAssertEqual(TranscriptReader.toolTitle(at: quietEnd, window: 200), "Early name")
-        // Under two windows long: the end is read from where the start stopped, so nothing is read twice.
+        // Under two windows long: read whole.
         let short = try write([["type": "summary", "summary": "Early name"]] + filler.prefix(3)
                               + [["type": "summary", "summary": "Late name"]])
         XCTAssertEqual(TranscriptReader.toolTitle(at: short, window: 200), "Late name")
