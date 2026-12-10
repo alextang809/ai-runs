@@ -26,6 +26,16 @@ final class ExtensionManifestTests: XCTestCase {
         XCTAssertEqual(id, WebBridge.extensionID)
     }
 
+    /// The relay worker hands every message to the connector by name, and the
+    /// app installs the connector under `WebBridge.hostName`. Chrome rejects a
+    /// name it has no connector for, and the worker drops that error silently.
+    func testTheRelayWorkerUsesTheConnectorTheAppInstalls() throws {
+        let worker = try String(contentsOf: repository.appendingPathComponent("BrowserExtension/background.js"), encoding: .utf8)
+        let declared = worker.range(of: #"const HOST = "[^"]+""#, options: .regularExpression).map { worker[$0] }
+        XCTAssertEqual(declared.map(String.init), "const HOST = \"\(WebBridge.hostName)\"")
+        XCTAssertTrue((try manifest()["permissions"] as? [String] ?? []).contains("nativeMessaging"))
+    }
+
     /// A release bumps both, and the app bundle takes its version from `VERSION`.
     func testTheExtensionVersionMatchesTheAppVersion() throws {
         let version = try String(contentsOf: repository.appendingPathComponent("VERSION"), encoding: .utf8)
