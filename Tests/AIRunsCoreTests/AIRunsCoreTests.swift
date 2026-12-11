@@ -1102,6 +1102,14 @@ final class TurnOutcomeTests: XCTestCase {
         XCTAssertEqual(judge("CI 未通过。"), .replied)
     }
 
+    func testAQuestionMarkInCodeOrALinkIsNotAQuestion() {
+        XCTAssertEqual(judge("Fixed the crash: it now reads `user?.name` instead of force-unwrapping. All tests pass."), .done)
+        XCTAssertEqual(judge("Done. The open ones are at https://github.com/example/app/pulls?state=open."), .done)
+        // A real question around code or a link still asks.
+        XCTAssertEqual(judge("Fixed it. Should `user?.name` fall back to an empty string?"), .needsInput)
+        XCTAssertEqual(judge("Pushed. Can you open https://example.com/preview?"), .needsInput)
+    }
+
     func testANegationElsewhereLeavesFinishedWorkDone() {
         XCTAssertEqual(judge("Fixed the crash and pushed. Nothing else was touched."), .done)
         XCTAssertEqual(judge("Not only fixed, it is also faster now."), .done)
