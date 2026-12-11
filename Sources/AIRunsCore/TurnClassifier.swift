@@ -46,7 +46,7 @@ public enum TurnClassifier {
         let lowerTail = tail.lowercased()
         let head = String(text.prefix(320)).lowercased()
 
-        let asks = tail.contains("?") || tail.contains("？") || contains(lowerTail, askPhrases)
+        let asks = hasQuestionMark(tail) || contains(lowerTail, askPhrases)
         let offers = contains(lowerTail, offerPhrases)
         let blocked = contains(lowerTail, blockedPhrases)
         let claims = head + "\n" + lowerTail
@@ -92,6 +92,16 @@ public enum TurnClassifier {
             .filter { !$0.isEmpty && !$0.hasPrefix("Sources:") }
         let tail = paragraphs.suffix(2).joined(separator: "\n")
         return tail.count > 400 ? String(tail.suffix(400)) : tail
+    }
+
+    /// A "?" that ends a question, not one in inline code (`user?.name`) or
+    /// in a link's query (`…/pulls?state=open`). A "?" right after a link
+    /// still counts: "Can you open https://example.com?".
+    static func hasQuestionMark(_ text: String) -> Bool {
+        let prose = text
+            .replacingOccurrences(of: #"`[^`\n]*`"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"(\b[A-Za-z][A-Za-z0-9+.-]*://[^\s?]*)\?(?=\S)"#, with: "$1 ", options: .regularExpression)
+        return prose.contains("?") || prose.contains("？")
     }
 
     private static func contains(_ text: String, _ phrases: [String]) -> Bool {
