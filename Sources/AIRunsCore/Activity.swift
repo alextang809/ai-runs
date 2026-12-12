@@ -207,7 +207,10 @@ public enum ActivityDescriber {
             return phrase
         }
 
-        let program = step.split(separator: " ").first.map(String.init) ?? step
+        // `PORT=3000 node server.js` runs node; the assignments in front only set its environment.
+        let words = step.split(separator: " ").map(String.init)
+        let program = words.first { $0.range(of: #"^[A-Za-z_][A-Za-z0-9_]*="#, options: .regularExpression) == nil }
+            ?? words.first ?? step
         let name = (program as NSString).lastPathComponent
         switch name {
         case "cat", "head", "tail", "less", "sed", "awk", "wc", "nl", "bat":
