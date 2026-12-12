@@ -642,6 +642,12 @@ final class ActivityTests: XCTestCase {
         XCTAssertEqual(ActivityDescriber.describe(command: "./finish.sh -c 'all done'"), "Running finish.sh")
     }
 
+    func testVariablesSetForACommandAreNotItsName() {
+        XCTAssertEqual(ActivityDescriber.describe(command: "PORT=3000 node server.js"), "Running a script")
+        XCTAssertEqual(ActivityDescriber.describe(command: "LC_ALL=C DEBUG=\"app:*\" sort names.txt"), "Running sort")
+        XCTAssertEqual(ActivityDescriber.describe(command: "cd web && NODE_ENV=production ./serve.sh"), "Running serve.sh")
+    }
+
     func testToolsInWords() {
         XCTAssertEqual(ActivityDescriber.describe(toolName: "Edit", input: ["file_path": "/a/b/PanelViews.swift"]), "Editing PanelViews.swift")
         XCTAssertEqual(ActivityDescriber.describe(toolName: "Read", input: [:]), "Reading files")
