@@ -584,6 +584,39 @@ final class HookInstallerTests: XCTestCase {
         XCTAssertNil(try installer.readConfig(for: .codex)["hooks"])
     }
 
+    func testTheBackupIsTheFileAsItWasBeforeAIRuns() throws {
+        let installer = HookInstaller(home: home)
+        let dir = home.appendingPathComponent(".claude")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let original = Data(#"{"model":"opus"}"#.utf8)
+        try original.write(to: dir.appendingPathComponent("settings.json"))
+        let helper = URL(fileURLWithPath: "/Users/me/.airuns/bin/airuns-hook")
+        try installer.install(tool: .claudeCode, helper: helper)
+        try installer.uninstall(tool: .claudeCode)
+        try installer.install(tool: .claudeCode, helper: helper)
+        // Later installs never replace it with a file that already has AI Runs in it.
+        XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("settings.json.airuns-backup")), original)
+    }
+
+    func testAHandlerSharingAGroupWithOursIsKept() throws {
+        let installer = HookInstaller(home: home)
+        let dir = home.appendingPathComponent(".codex")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let shared: [String: Any] = ["hooks": ["Stop": [["hooks": [
+            ["type": "command", "command": "/old/path/airuns-hook codex"],
+            ["type": "command", "command": "say done"],
+        ]]]]]
+        try JSONSerialization.data(withJSONObject: shared).write(to: dir.appendingPathComponent("hooks.json"))
+        // Only one of the events AI Runs listens to is there: an older or hand-edited setup.
+        XCTAssertEqual(installer.status(for: .codex), .partiallyInstalled)
+
+        try installer.uninstall(tool: .codex)
+        let hooks = try XCTUnwrap(try installer.readConfig(for: .codex)["hooks"] as? [String: Any])
+        let stop = try XCTUnwrap(hooks["Stop"] as? [[String: Any]])
+        XCTAssertEqual((stop.first?["hooks"] as? [[String: Any]])?.compactMap { $0["command"] as? String }, ["say done"])
+        XCTAssertEqual(installer.status(for: .codex), .notInstalled)
+    }
+
     func testRefusesInvalidJSON() throws {
         let installer = HookInstaller(home: home)
         let dir = home.appendingPathComponent(".claude")
