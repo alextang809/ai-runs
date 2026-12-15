@@ -27,6 +27,19 @@ final class EventParserTests: XCTestCase {
         XCTAssertEqual(event.at, Date(timeIntervalSince1970: 1_800_000_000))
     }
 
+    func testTheEventLogKeepsOnlyTheTerminalVariablesItNeeds() throws {
+        // Hooks run with the agent's whole environment, keys and tokens included.
+        let data = line(tool: "codex", payload: ["session_id": "s1", "hook_event_name": "Stop"],
+                        env: ["TERM_PROGRAM": "Apple_Terminal", "TERM_SESSION_ID": "", "HOME": "/Users/me",
+                              "OPENAI_API_KEY": "sk-example-not-a-key", "GITHUB_TOKEN": "ghp_example"])
+        let record = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(record["env"] as? [String: String], ["TERM_PROGRAM": "Apple_Terminal"],
+                       "only the listed variables, and not when empty")
+        let text = String(decoding: data, as: UTF8.self)
+        XCTAssertFalse(text.contains("sk-example") || text.contains("ghp_example") || text.contains("/Users/me"))
+        XCTAssertNil(record["tty"], "no terminal, no tty field")
+    }
+
     func testCodexStopCarriesLastMessage() throws {
         let data = line(tool: "codex", payload: ["session_id": "s1", "hook_event_name": "Stop", "turn_id": "t1",
                                                  "last_assistant_message": "Done. Want tests too?",
