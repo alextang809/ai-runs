@@ -329,7 +329,8 @@ Accessibility once in AI Runs settings. Later builds reuse the same identity;
 keep one app copy in `/Applications/AI Runs.app`.
 
 Run `swift test` and `bash Tests/Scripts/local_signing.test.sh` for the core
-and signing-script tests.
+and signing-script tests. The browser extension's test needs Node.js:
+`cd Tests/BrowserExtension && npm install --no-save jsdom@24 && node content.test.js`.
 
 - `Sources/AIRunsCore` — event parsing, the session state machine, outcome
   detection, the pinned board and the hook installer. No UI; unit tested.
