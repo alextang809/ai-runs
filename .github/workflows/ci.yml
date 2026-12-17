@@ -29,6 +29,9 @@ jobs:
             -XCTest AIRunsAppTests.ManagedAccountClientTests "$account_test_bundle"
       - name: Test local signing scripts
         run: bash Tests/Scripts/local_signing.test.sh
+      - name: Test the thread-list probe (fixtures only, no real home)
+        timeout-minutes: 2
+        run: Scripts/probe/test_list_threads
       - name: Package app and check its icon
         run: |
           chmod +x Scripts/package_app.sh
