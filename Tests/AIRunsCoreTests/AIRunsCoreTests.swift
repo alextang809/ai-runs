@@ -210,6 +210,15 @@ final class TextUtilsTests: XCTestCase {
         XCTAssertLessThanOrEqual(TextUtils.title(fromPrompt: long).count, 49)
     }
 
+    func testAPreviewIsTheReplyOnOneLineFromItsStart() {
+        let reply = "Fixed the login bug.\n\n- Added a test\n- Ran the suite\n\nShall I open a PR?"
+        XCTAssertEqual(TextUtils.preview(of: reply),
+                       "Fixed the login bug. - Added a test - Ran the suite Shall I open a PR?")
+        XCTAssertEqual(TextUtils.preview(of: reply, limit: 30), "Fixed the login bug. - Added a…")
+        XCTAssertNil(TextUtils.preview(of: " \n\t "))
+        XCTAssertNil(TextUtils.preview(of: nil))
+    }
+
     func testCleanPromptRemovesInjectedTags() {
         XCTAssertEqual(TextUtils.cleanPrompt("<system-reminder>ctx</system-reminder>\n<ide_opened_file path=\"a\">x</ide_opened_file> Fix the login bug"),
                        "Fix the login bug")

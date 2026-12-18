@@ -70,7 +70,8 @@ public enum TextUtils {
         return result
     }
 
-    /// The last line of a reply worth showing as a preview, without Markdown marks.
+    /// A reply as one line for a preview: Markdown marks removed, line breaks and
+    /// runs of spaces collapsed, cut from its start to `limit`. Nil when nothing is left.
     public static func preview(of text: String?, limit: Int = 220) -> String? {
         guard let text else { return nil }
         let collapsed = plainText(text).replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
