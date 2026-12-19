@@ -74,6 +74,22 @@ final class EventParserTests: XCTestCase {
         XCTAssertEqual(event.approvalDetail, "prisma migrate deploy")
     }
 
+    func testPermissionRequestWithoutACommandNamesTheToolAndFile() throws {
+        let edit = line(tool: "claude-code", payload: ["session_id": "a", "hook_event_name": "PermissionRequest",
+                                                       "tool_name": "Write", "tool_input": ["file_path": "/w/app/.env.example"]])
+        XCTAssertEqual(try XCTUnwrap(EventParser.parse(line: edit)).approvalDetail, "Write /w/app/.env.example")
+        let emptyCommand = line(tool: "codex", payload: ["session_id": "s1", "hook_event_name": "PermissionRequest",
+                                                         "tool_name": "Bash", "tool_input": ["command": ""]])
+        XCTAssertEqual(try XCTUnwrap(EventParser.parse(line: emptyCommand)).approvalDetail, "Bash")
+        let bare = line(tool: "claude-code", payload: ["session_id": "a", "hook_event_name": "PermissionRequest",
+                                                       "tool_name": "WebFetch"])
+        XCTAssertEqual(try XCTUnwrap(EventParser.parse(line: bare)).approvalDetail, "WebFetch")
+        let nothing = line(tool: "claude-code", payload: ["session_id": "a", "hook_event_name": "PermissionRequest"])
+        let event = try XCTUnwrap(EventParser.parse(line: nothing))
+        XCTAssertEqual(event.kind, .needsApproval, "an approval without details is still an approval")
+        XCTAssertNil(event.approvalDetail)
+    }
+
     func testOnlyPermissionNotificationsCount() {
         let idle = line(tool: "claude-code", payload: ["session_id": "a", "hook_event_name": "Notification",
                                                        "notification_type": "idle_prompt", "message": "Waiting"])
@@ -82,6 +98,7 @@ final class EventParserTests: XCTestCase {
                                                              "notification_type": "permission_prompt",
                                                              "message": "Claude needs your permission to use Bash"])
         XCTAssertEqual(EventParser.parse(line: permission)?.kind, .needsApproval)
+        XCTAssertEqual(EventParser.parse(line: permission)?.approvalDetail, "Claude needs your permission to use Bash")
     }
 
     func testRejectsUnknownToolsAndGarbage() {
