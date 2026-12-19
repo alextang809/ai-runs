@@ -408,7 +408,7 @@ public struct SessionStore: Codable, Equatable, Sendable {
             break
         }
         sessions[key] = current
-        record(SpanKind(current), for: key, at: event.at)
+        record(SpanMark(current), for: key, at: event.at)
     }
 
     /// The thread woke this local session: from now on the session works for
@@ -478,7 +478,7 @@ public struct SessionStore: Codable, Equatable, Sendable {
                                       titleSettled: sighting.title == nil ? nil : true, thread: sighting.thread)
                 Self.drive(&created, to: state, at: at)
                 sessions[key] = created
-                record(SpanKind(created), for: key, at: at)
+                record(SpanMark(created), for: key, at: at)
                 continue
             }
 
@@ -491,7 +491,7 @@ public struct SessionStore: Codable, Equatable, Sendable {
                 let hookIsFresh = at.timeIntervalSince(row.lastHookAt ?? row.lastEventAt) < Self.hookGrace
                 if row.state == .unknown || row.native != nil || !(hookIsFresh || Self.agrees(row, with: state)) {
                     Self.drive(&row, to: state, at: at)
-                    record(SpanKind(row), for: key, at: at)
+                    record(SpanMark(row), for: key, at: at)
                 }
             }
             sessions[key] = row
@@ -694,7 +694,7 @@ public struct SessionStore: Codable, Equatable, Sendable {
         guard var session = sessions[id], session.state == .yourTurn, session.waitsOnUser else { return }
         session.ignored = ignored ? true : nil
         sessions[id] = session
-        record(SpanKind(session), for: id, at: at)
+        record(SpanMark(session), for: id, at: at)
     }
 
     // MARK: - Hold
@@ -709,7 +709,7 @@ public struct SessionStore: Codable, Equatable, Sendable {
         session.hold = SessionHold(until: until, waitingOn: waitingOn.map(Self.cleanName), heldAt: now)
         session.ignored = nil
         sessions[id] = session
-        record(SpanKind(session), for: id, at: now)
+        record(SpanMark(session), for: id, at: now)
         return true
     }
 
@@ -730,7 +730,7 @@ public struct SessionStore: Codable, Equatable, Sendable {
     public mutating func bringBack(id: String, at now: Date = Date()) {
         guard sessions[id]?.hold != nil else { return }
         sessions[id]?.hold = nil
-        if let session = sessions[id] { record(SpanKind(session), for: id, at: now) }
+        if let session = sessions[id] { record(SpanMark(session), for: id, at: now) }
     }
 
     /// The user opened a session that came back: its "Back from hold" is done.
@@ -750,7 +750,7 @@ public struct SessionStore: Codable, Equatable, Sendable {
         session.ignored = ignored
         sessions[id] = session
         reconcileHolds(now: now)
-        if let session = sessions[id] { record(SpanKind(session), for: id, at: now) }
+        if let session = sessions[id] { record(SpanMark(session), for: id, at: now) }
     }
 
     /// Brings back every hold whose time has come, including ones missed while
@@ -762,7 +762,7 @@ public struct SessionStore: Codable, Equatable, Sendable {
             guard let hold = session.hold, hold.returnedAt == nil, hold.until <= now else { continue }
             sessions[key]?.hold?.returnedAt = now
             // From here on the agent waits on the user again.
-            if let back = sessions[key] { record(SpanKind(back), for: key, at: now) }
+            if let back = sessions[key] { record(SpanMark(back), for: key, at: now) }
             changed = true
         }
         return changed
@@ -837,6 +837,7 @@ public struct SessionStore: Codable, Equatable, Sendable {
             all = all.filter { _, spans in spans.contains { $0.end(or: now) > now.addingTimeInterval(-24 * 3600) } }
             history = all.isEmpty ? nil : all
         }
+        markIdleLifelines(now: now)
     }
 
     /// Sessions that need the user first, longest-waiting first; then working

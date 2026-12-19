@@ -12,11 +12,17 @@ public struct ActivitySpan: Codable, Equatable, Sendable {
     public var kind: SpanKind
     public var start: Date
     public var end: Date?
+    /// True for a `.background` stretch in which no agent ran: the session was
+    /// finished, on hold or ignored. It is drawn like any background stretch
+    /// but is not work. Left out of the saved file otherwise, so files written
+    /// before this mark existed, and versions that don't know it, read the same.
+    public var idle: Bool?
 
-    public init(kind: SpanKind, start: Date, end: Date? = nil) {
+    public init(kind: SpanKind, start: Date, end: Date? = nil, idle: Bool? = nil) {
         self.kind = kind
         self.start = start
         self.end = end
+        self.idle = idle
     }
 
     public func end(or now: Date) -> Date { end ?? now }
@@ -28,14 +34,23 @@ public struct ActivitySpan: Codable, Equatable, Sendable {
     }
 }
 
-extension SpanKind {
+/// What a session's lifeline shows from now on.
+struct SpanMark: Equatable {
+    var kind: SpanKind
+    /// No agent is running: the session is finished, on hold or ignored.
+    var idle = false
+
     init?(_ session: Session) {
         switch session.state {
         case .unknown: return nil
-        case .needsApproval: self = .waiting
-        // An ignored or held wait is not time the user kept an agent waiting.
-        case .yourTurn: self = session.isDone || session.isIgnored || session.isHeld ? .background : .waiting
-        case .working: self = session.isInBackground ? .background : .working
+        case .needsApproval: kind = .waiting
+        case .yourTurn:
+            // An ignored or held wait is not time the user kept an agent
+            // waiting, and nobody waits on a finished session. Neither is work.
+            let resting = session.isDone || session.isIgnored || session.isHeld
+            idle = resting
+            kind = resting ? .background : .waiting
+        case .working: kind = session.isInBackground ? .background : .working
         }
     }
 }
@@ -85,6 +100,8 @@ public struct ActivityStats: Equatable, Sendable {
                     guard seconds > 0 else { continue }
                     switch span.kind {
                     case .working, .background:
+                        // A finished or held session sits in the panel; no agent is working.
+                        guard span.idle != true else { continue }
                         buckets[index].working += seconds / 60
                         if isOpenAI { toolBuckets[index].codex += seconds / 60 } else { toolBuckets[index].claude += seconds / 60 }
                     case .waiting: buckets[index].waiting += seconds / 60
@@ -103,22 +120,34 @@ public struct ActivityStats: Equatable, Sendable {
 }
 
 extension SessionStore {
-    /// Records the session's current kind at `at`, closing the previous span
-    /// when the kind changed. Pass nil to close the lifeline (session ended).
-    mutating func record(_ kind: SpanKind?, for key: String, at: Date) {
+    /// Records what the session's lifeline shows from `at`, closing the previous
+    /// span when that changed. Pass nil to close the lifeline (session ended).
+    mutating func record(_ mark: SpanMark?, for key: String, at: Date) {
         var all = history ?? [:]
         var spans = all[key] ?? []
         if let last = spans.last, last.end == nil {
-            if last.kind == kind { return }
+            if let mark, last.kind == mark.kind, (last.idle == true) == mark.idle { return }
             spans[spans.count - 1].end = max(at, last.start)
         }
-        if let kind { spans.append(ActivitySpan(kind: kind, start: at)) }
+        if let mark { spans.append(ActivitySpan(kind: mark.kind, start: at, idle: mark.idle ? true : nil)) }
         // Keep a day of history and at most 200 spans per session.
         let cutoff = at.addingTimeInterval(-24 * 3600)
         spans.removeAll { ($0.end ?? at) < cutoff }
         if spans.count > 200 { spans.removeFirst(spans.count - 200) }
         all[key] = spans.isEmpty ? nil : spans
         history = all
+    }
+
+    /// Open background stretches saved before idle time had its own mark are
+    /// still read as work. Where the session is idle now, such a stretch ends
+    /// at `now` and an idle one begins; what came before can't be told apart.
+    mutating func markIdleLifelines(now: Date) {
+        for (key, session) in sessions {
+            guard let mark = SpanMark(session), mark.idle,
+                  let last = history?[key]?.last, last.end == nil, last.kind == mark.kind, last.idle != true
+            else { continue }
+            record(mark, for: key, at: now)
+        }
     }
 
     public static let lifelineWindow: TimeInterval = 60 * 60
