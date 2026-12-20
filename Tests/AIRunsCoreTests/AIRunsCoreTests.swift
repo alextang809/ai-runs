@@ -1519,6 +1519,37 @@ final class WebBridgeTests: XCTestCase {
         XCTAssertNil(store.sessions["claude-web:zzz"], "opening a page doesn't make a session")
     }
 
+    func testATitleUpdateRenamesOnlyAndKeepsTheUsersName() throws {
+        var store = SessionStore()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        let parse = { (message: [String: Any], at: Date) throws -> AgentEvent in
+            let record = try XCTUnwrap(WebBridge.record(from: message))
+            return try XCTUnwrap(EventParser.parse(tool: record.tool, payload: record.payload, at: at,
+                                                   terminal: TerminalContext()))
+        }
+        store.apply(try parse(["site": "claude", "event": "start", "conversation": "c1",
+                               "url": "https://claude.ai/chat/c1", "prompt": "plan the trip"], t0))
+        let key = "claude-web:c1"
+        let started = try XCTUnwrap(store.sessions[key])
+
+        let long = String(repeating: "Plan ", count: 20)
+        store.apply(try parse(["site": "claude", "event": "title", "conversation": "c1", "title": long,
+                               "url": "https://claude.ai/chat/c1?x=1"], t0.addingTimeInterval(60)))
+        var session = try XCTUnwrap(store.sessions[key])
+        XCTAssertEqual(session.title, TextUtils.truncate(long, limit: 60))
+        XCTAssertEqual(session.titleSettled, true)
+        XCTAssertEqual(session.webURL, "https://claude.ai/chat/c1?x=1")
+        XCTAssertEqual(session.state, started.state, "a new title is not activity")
+        XCTAssertEqual(session.lastEventAt, started.lastEventAt)
+
+        store.rename(id: key, to: "Mine")
+        store.apply(try parse(["site": "claude", "event": "title", "conversation": "c1", "title": "Trip plan"],
+                              t0.addingTimeInterval(120)))
+        session = try XCTUnwrap(store.sessions[key])
+        XCTAssertEqual(session.title, "Mine", "the page title never replaces the user's name")
+        XCTAssertEqual(session.webURL, "https://claude.ai/chat/c1?x=1", "no URL in the update keeps the old one")
+    }
+
     func testConnectorWritesManifestsOnlyForInstalledBrowsers() throws {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let chrome = home.appendingPathComponent("Library/Application Support/Google/Chrome")
