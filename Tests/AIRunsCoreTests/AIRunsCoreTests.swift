@@ -1344,6 +1344,39 @@ final class AlertPlannerTests: XCTestCase {
         XCTAssertTrue(result.post.isEmpty, "already seen")
     }
 
+    func testANewMomentReplacesTheOldNotificationAtOnce() {
+        var store = SessionStore()
+        var planner = AlertPlanner()
+        planner.prime([])
+        let id = "claude-code:n"
+
+        store.apply(ev(.promptStart, 0))
+        store.apply(ev(.needsApproval, 5))
+        XCTAssertEqual(planner.changes(in: Array(store.sessions.values), enabled: [.approval, .input]).post.map(\.id), [id])
+
+        // The approval is turned down and the turn ends with a question.
+        store.apply(ev(.turnEnd, 9, message: "I couldn't run it. Which branch should I use?"))
+        var result = planner.changes(in: Array(store.sessions.values), enabled: [.approval, .input])
+        XCTAssertEqual(result.ended, [id], "the APPROVE banner is withdrawn")
+        XCTAssertEqual(result.post.map(\.id), [id], "and NEEDS INPUT is announced in the same pass")
+
+        // A new moment of a kind that is turned off still withdraws the old one.
+        store.apply(ev(.promptStart, 20))
+        store.apply(ev(.needsApproval, 25))
+        _ = planner.changes(in: Array(store.sessions.values), enabled: [.approval])
+        store.apply(ev(.turnEnd, 30, message: "Done. All tests pass."))
+        result = planner.changes(in: Array(store.sessions.values), enabled: [.approval])
+        XCTAssertEqual(result.ended, [id])
+        XCTAssertTrue(result.post.isEmpty, "DONE is off")
+
+        // A session that leaves the list withdraws its notification.
+        store.apply(ev(.needsApproval, 40))
+        _ = planner.changes(in: Array(store.sessions.values), enabled: [.approval])
+        result = planner.changes(in: [], enabled: [.approval])
+        XCTAssertEqual(result.ended, [id])
+        XCTAssertTrue(result.post.isEmpty)
+    }
+
     func testPrimeDoesNotReplayOldNews() {
         var store = SessionStore()
         store.apply(ev(.promptStart, 0))
