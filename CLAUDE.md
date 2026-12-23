@@ -81,8 +81,10 @@ not conversation messages.
   `LSUIElement`), copying `Resources/AppIcon.icns` and `BrowserExtension/`.
 - Cloud sessions have **no Swift toolchain**. Push and let CI compile:
   GitHub Actions on macOS 15 (Swift 6.1) and macOS 26 (Swift 6.3) run
-  `swift test`, signing-script tests and the extension test on every push. Read failures from the job
-  logs. Write Swift that compiles under strict concurrency on both.
+  `swift test`, the account-process tests again under a strict concurrency pool,
+  the signing-script and thread-list probe tests (fixtures only), packaging and
+  the extension test on every push. Read failures from the job logs. Write Swift
+  that compiles under strict concurrency on both.
 - Release: bump `VERSION` and `BrowserExtension/manifest.json`, then push a tag
   `vX.Y.Z`; `.github/workflows/release.yml` builds and attaches `AI-Runs.zip`.
   Pushing tags is refused from Claude cloud sessions; Alex pushes them from his Mac.
