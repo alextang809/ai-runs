@@ -354,6 +354,16 @@ final class HoldTests: XCTestCase {
         XCTAssertEqual(HoldPlan(now: date(2026, 11, 24, 13), calendar: calendar).presets, [.later, .tomorrow, .week])
     }
 
+    func testTheNotificationsLateHoldSkipsTheWeekend() {
+        // A notification's Hold uses `.later`; late in the evening that falls
+        // back to the next morning, which after a Friday is Monday, not Saturday.
+        let friday = HoldPlan(now: date(2026, 11, 27, 21, 40), calendar: calendar)
+        XCTAssertNil(friday.laterToday)
+        XCTAssertEqual(friday.date(for: .later), date(2026, 11, 30, 9))
+        let saturday = HoldPlan(now: date(2026, 11, 28, 21, 40), calendar: calendar)
+        XCTAssertEqual(saturday.date(for: .later), date(2026, 11, 30, 9))
+    }
+
     func testWeekendDatesAreNeverReadAsMonday() {
         // Held on a Saturday by an earlier version, or by a rule that later changed.
         let plan = HoldPlan(now: date(2026, 11, 27, 10), calendar: calendar) // Friday
