@@ -82,7 +82,7 @@ public struct HoldPlan: Sendable {
 
     public func date(for preset: Preset) -> Date {
         switch preset {
-        case .later: return laterToday ?? morning(daysAhead: 1)
+        case .later: return laterToday ?? workingMorning(daysAhead: 1)
         case .tomorrow: return workingMorning(daysAhead: 1)
         case .week:
             let toFriday = 6 - weekday(now) // Friday is 6 in a Gregorian weekday
