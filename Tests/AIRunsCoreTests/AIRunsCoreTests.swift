@@ -739,6 +739,15 @@ final class ActivityTests: XCTestCase {
         let plan: [String: Any] = ["plan": [["step": "One", "status": "completed"], ["step": "Two", "status": "pending"]]]
         XCTAssertEqual(ActivityDescriber.progress(toolName: "update_plan", input: plan)?.summary, "1/2 · Two")
         XCTAssertNil(ActivityDescriber.progress(toolName: "Bash", input: ["command": "ls"]))
+        // Every source counts the same way; a current step without words is no current step.
+        let wordless: [String: Any] = ["todos": [["status": "in_progress"], ["content": "Next", "status": "pending"]]]
+        XCTAssertEqual(ActivityDescriber.progress(toolName: "TodoWrite", input: wordless),
+                       RunProgress(done: 0, total: 2, current: nil))
+        XCTAssertEqual(ActivityDescriber.progress(toolName: "mcp__ccd_turn__update_plan", input: ["items": [["status": "in_progress"]]]),
+                       RunProgress(done: 0, total: 1, current: nil))
+        let long = String(repeating: "step ", count: 20)
+        XCTAssertEqual(ActivityDescriber.progress(toolName: "update_plan", input: ["plan": [["step": long, "status": "pending"]]])?.current,
+                       TextUtils.truncate(long, limit: 60))
     }
 
     func testRelaySource() {
