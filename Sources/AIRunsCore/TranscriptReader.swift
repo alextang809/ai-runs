@@ -19,16 +19,19 @@ public enum TranscriptReader {
 
     /// The title the tool itself gave the session (Claude Code writes
     /// `summary` lines, and `custom-title` when the user names it). Reads the
-    /// start and end of the file only, so large transcripts stay cheap.
+    /// start and end of the file only, so large transcripts stay cheap; a file
+    /// up to two windows long is read whole, so no line is cut in two.
     public static func toolTitle(at url: URL, window: Int = 262_144) -> String? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         let size = (try? handle.seekToEnd()) ?? 0
         var chunks: [Data] = []
         try? handle.seek(toOffset: 0)
-        chunks.append((try? handle.read(upToCount: window)) ?? Data())
-        if size > UInt64(window) {
-            try? handle.seek(toOffset: max(UInt64(window), size - UInt64(window)))
+        if size <= 2 * UInt64(window) {
+            chunks.append((try? handle.readToEnd()) ?? Data())
+        } else {
+            chunks.append((try? handle.read(upToCount: window)) ?? Data())
+            try? handle.seek(toOffset: size - UInt64(window))
             chunks.append((try? handle.readToEnd()) ?? Data())
         }
         var found: String?

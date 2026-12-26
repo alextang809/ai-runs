@@ -337,6 +337,8 @@ final class HoldTests: XCTestCase {
     func testTodayNeverMeansTheMiddleOfTheNight() {
         // 6:30 PM: three hours later is 9:30 PM, still this evening.
         XCTAssertEqual(HoldPlan(now: date(2026, 11, 24, 18, 30), calendar: calendar).laterToday, date(2026, 11, 24, 21, 30))
+        // 6:45 PM: 9:45 PM rounds up to 10 PM, the latest Today can mean.
+        XCTAssertEqual(HoldPlan(now: date(2026, 11, 24, 18, 45), calendar: calendar).laterToday, date(2026, 11, 24, 22))
         // 7:30 PM: three hours later is past 10 PM, so it is 9 PM instead.
         let evening = HoldPlan(now: date(2026, 11, 24, 19, 30), calendar: calendar)
         XCTAssertEqual(evening.laterToday, date(2026, 11, 24, 21))
@@ -350,6 +352,16 @@ final class HoldTests: XCTestCase {
         XCTAssertNil(late.segments.first?.dropDate)
         XCTAssertEqual(late.date(for: .later), date(2026, 11, 25, 9), "The notification's Hold falls back to tomorrow morning")
         XCTAssertEqual(HoldPlan(now: date(2026, 11, 24, 13), calendar: calendar).presets, [.later, .tomorrow, .week])
+    }
+
+    func testTheNotificationsLateHoldSkipsTheWeekend() {
+        // A notification's Hold uses `.later`; late in the evening that falls
+        // back to the next morning, which after a Friday is Monday, not Saturday.
+        let friday = HoldPlan(now: date(2026, 11, 27, 21, 40), calendar: calendar)
+        XCTAssertNil(friday.laterToday)
+        XCTAssertEqual(friday.date(for: .later), date(2026, 11, 30, 9))
+        let saturday = HoldPlan(now: date(2026, 11, 28, 21, 40), calendar: calendar)
+        XCTAssertEqual(saturday.date(for: .later), date(2026, 11, 30, 9))
     }
 
     func testWeekendDatesAreNeverReadAsMonday() {

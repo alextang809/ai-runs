@@ -17,12 +17,12 @@ public struct RunProgress: Codable, Equatable, Sendable {
     public var isFinished: Bool { total > 0 && done >= total }
 
     /// Counts a step list: the current step is the one in progress, else the
-    /// first one not completed.
+    /// first one not completed. A step without words leaves `current` nil.
     public init(steps: [PlanStep]) {
         let current = steps.first { $0.status == PlanStep.inProgress }
             ?? steps.first { $0.status != PlanStep.completed }
         self.init(done: steps.filter { $0.status == PlanStep.completed }.count, total: steps.count,
-                  current: current.map { TextUtils.truncate($0.content, limit: 60) })
+                  current: current.flatMap { $0.content.isEmpty ? nil : TextUtils.truncate($0.content, limit: 60) })
     }
 
     /// "2/8 · Build the lens".
@@ -124,16 +124,11 @@ public enum ActivityDescriber {
             return nil
         }
         guard !items.isEmpty else { return nil }
-        func text(_ item: [String: Any]) -> String? {
-            for key in textKeys {
-                if let value = item[key] as? String, !value.isEmpty { return TextUtils.truncate(value, limit: 60) }
-            }
-            return nil
+        let steps = items.map { item in
+            PlanStep(content: textKeys.lazy.compactMap { item[$0] as? String }.first { !$0.isEmpty } ?? "",
+                     status: item["status"] as? String ?? "")
         }
-        let done = items.filter { ($0["status"] as? String) == "completed" }.count
-        let current = items.first { ($0["status"] as? String) == "in_progress" }
-            ?? items.first { ($0["status"] as? String) != "completed" }
-        return RunProgress(done: done, total: items.count, current: current.flatMap(text))
+        return RunProgress(steps: steps)
     }
 
     /// Reads a Claude desktop plan call: `{items: [{content, status}], scope}` is the
@@ -207,7 +202,10 @@ public enum ActivityDescriber {
             return phrase
         }
 
-        let program = step.split(separator: " ").first.map(String.init) ?? step
+        // `PORT=3000 node server.js` runs node; the assignments in front only set its environment.
+        let words = step.split(separator: " ").map(String.init)
+        let program = words.first { $0.range(of: #"^[A-Za-z_][A-Za-z0-9_]*="#, options: .regularExpression) == nil }
+            ?? words.first ?? step
         let name = (program as NSString).lastPathComponent
         switch name {
         case "cat", "head", "tail", "less", "sed", "awk", "wc", "nl", "bat":
@@ -280,9 +278,9 @@ extension TextUtils {
     public static func relaySource(in prompt: String?) -> String? {
         guard let prompt else { return nil }
         let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.hasPrefix("<relay") else { return nil }
-        guard let range = trimmed.range(of: #"from="([^"]+)""#, options: .regularExpression) else { return "another agent" }
-        let match = trimmed[range]
-        return String(match.dropFirst(6).dropLast())
+        // Only the opening `<relay …>` tag says who sent it; the text inside can quote anything.
+        guard let tag = trimmed.range(of: #"^<relay(?=[\s>])[^>]*>"#, options: .regularExpression) else { return nil }
+        guard let sender = PromptWrapper.attribute("from", in: String(trimmed[tag])), !sender.isEmpty else { return "another agent" }
+        return sender
     }
 }

@@ -27,6 +27,19 @@ final class EventParserTests: XCTestCase {
         XCTAssertEqual(event.at, Date(timeIntervalSince1970: 1_800_000_000))
     }
 
+    func testTheEventLogKeepsOnlyTheTerminalVariablesItNeeds() throws {
+        // Hooks run with the agent's whole environment, keys and tokens included.
+        let data = line(tool: "codex", payload: ["session_id": "s1", "hook_event_name": "Stop"],
+                        env: ["TERM_PROGRAM": "Apple_Terminal", "TERM_SESSION_ID": "", "HOME": "/Users/me",
+                              "OPENAI_API_KEY": "sk-example-not-a-key", "GITHUB_TOKEN": "ghp_example"])
+        let record = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(record["env"] as? [String: String], ["TERM_PROGRAM": "Apple_Terminal"],
+                       "only the listed variables, and not when empty")
+        let text = String(decoding: data, as: UTF8.self)
+        XCTAssertFalse(text.contains("sk-example") || text.contains("ghp_example") || text.contains("/Users/me"))
+        XCTAssertNil(record["tty"], "no terminal, no tty field")
+    }
+
     func testCodexStopCarriesLastMessage() throws {
         let data = line(tool: "codex", payload: ["session_id": "s1", "hook_event_name": "Stop", "turn_id": "t1",
                                                  "last_assistant_message": "Done. Want tests too?",
@@ -61,6 +74,22 @@ final class EventParserTests: XCTestCase {
         XCTAssertEqual(event.approvalDetail, "prisma migrate deploy")
     }
 
+    func testPermissionRequestWithoutACommandNamesTheToolAndFile() throws {
+        let edit = line(tool: "claude-code", payload: ["session_id": "a", "hook_event_name": "PermissionRequest",
+                                                       "tool_name": "Write", "tool_input": ["file_path": "/w/app/.env.example"]])
+        XCTAssertEqual(try XCTUnwrap(EventParser.parse(line: edit)).approvalDetail, "Write /w/app/.env.example")
+        let emptyCommand = line(tool: "codex", payload: ["session_id": "s1", "hook_event_name": "PermissionRequest",
+                                                         "tool_name": "Bash", "tool_input": ["command": ""]])
+        XCTAssertEqual(try XCTUnwrap(EventParser.parse(line: emptyCommand)).approvalDetail, "Bash")
+        let bare = line(tool: "claude-code", payload: ["session_id": "a", "hook_event_name": "PermissionRequest",
+                                                       "tool_name": "WebFetch"])
+        XCTAssertEqual(try XCTUnwrap(EventParser.parse(line: bare)).approvalDetail, "WebFetch")
+        let nothing = line(tool: "claude-code", payload: ["session_id": "a", "hook_event_name": "PermissionRequest"])
+        let event = try XCTUnwrap(EventParser.parse(line: nothing))
+        XCTAssertEqual(event.kind, .needsApproval, "an approval without details is still an approval")
+        XCTAssertNil(event.approvalDetail)
+    }
+
     func testOnlyPermissionNotificationsCount() {
         let idle = line(tool: "claude-code", payload: ["session_id": "a", "hook_event_name": "Notification",
                                                        "notification_type": "idle_prompt", "message": "Waiting"])
@@ -69,6 +98,7 @@ final class EventParserTests: XCTestCase {
                                                              "notification_type": "permission_prompt",
                                                              "message": "Claude needs your permission to use Bash"])
         XCTAssertEqual(EventParser.parse(line: permission)?.kind, .needsApproval)
+        XCTAssertEqual(EventParser.parse(line: permission)?.approvalDetail, "Claude needs your permission to use Bash")
     }
 
     func testRejectsUnknownToolsAndGarbage() {
@@ -197,6 +227,15 @@ final class TextUtilsTests: XCTestCase {
         XCTAssertLessThanOrEqual(TextUtils.title(fromPrompt: long).count, 49)
     }
 
+    func testAPreviewIsTheReplyOnOneLineFromItsStart() {
+        let reply = "Fixed the login bug.\n\n- Added a test\n- Ran the suite\n\nShall I open a PR?"
+        XCTAssertEqual(TextUtils.preview(of: reply),
+                       "Fixed the login bug. - Added a test - Ran the suite Shall I open a PR?")
+        XCTAssertEqual(TextUtils.preview(of: reply, limit: 30), "Fixed the login bug. - Added a…")
+        XCTAssertNil(TextUtils.preview(of: " \n\t "))
+        XCTAssertNil(TextUtils.preview(of: nil))
+    }
+
     func testCleanPromptRemovesInjectedTags() {
         XCTAssertEqual(TextUtils.cleanPrompt("<system-reminder>ctx</system-reminder>\n<ide_opened_file path=\"a\">x</ide_opened_file> Fix the login bug"),
                        "Fix the login bug")
@@ -221,6 +260,17 @@ final class TextUtilsTests: XCTestCase {
         // Counts characters, not bytes.
         XCTAssertEqual(TextUtils.truncate("改好了要不要加测试", limit: 9), "改好了要不要加测试")
         XCTAssertEqual(TextUtils.truncate("改好了要不要加测试", limit: 3), "改好了…")
+    }
+
+    func testTruncateKeepsAWordThatEndsExactlyAtTheLimit() {
+        // The cut falls between two words, so no word is cut in half and none has to go.
+        XCTAssertEqual(TextUtils.truncate("alpha beta gamma delta", limit: 16), "alpha beta gamma…")
+        XCTAssertEqual(TextUtils.truncate("Fix the login bug\nthen ship", limit: 17), "Fix the login bug…")
+        XCTAssertEqual(TextUtils.title(fromPrompt: "Rename the settings window and move the Help tab to the end"),
+                       "Rename the settings window and move the Help tab…")
+        // A cut right after a space still ends at the word before it.
+        XCTAssertEqual(TextUtils.truncate("alpha beta gamma delta", limit: 11), "alpha beta…")
+        XCTAssertEqual(TextUtils.truncate("alpha beta  gamma", limit: 11), "alpha beta…")
     }
 
     func testProjectNameIsTheLastFolder() {
@@ -390,6 +440,31 @@ final class TranscriptReaderTests: XCTestCase {
         XCTAssertEqual(TranscriptReader.toolTitle(at: url), "Login refactor")
     }
 
+    func testALongTranscriptIsReadOnlyAtItsStartAndEnd() throws {
+        let filler = (1...20).map { ["type": "user", "message": ["role": "user", "content": "Filler line \($0) of a long run"]] as [String: Any] }
+        // The newest title sits at the end; the middle is never read.
+        let renamed = try write([["type": "summary", "summary": "Early name"]] + filler
+                                + [["type": "summary", "summary": "Middle name"]] + filler
+                                + [["type": "custom-title", "customTitle": "Chosen name"]])
+        XCTAssertEqual(TranscriptReader.toolTitle(at: renamed, window: 200), "Chosen name")
+        // Nothing at the end: the title from the start stands, even though a newer one is in the middle.
+        let quietEnd = try write([["type": "summary", "summary": "Early name"]] + filler
+                                 + [["type": "summary", "summary": "Middle name"]] + filler)
+        XCTAssertEqual(TranscriptReader.toolTitle(at: quietEnd, window: 200), "Early name")
+        // Under two windows long: read whole.
+        let short = try write([["type": "summary", "summary": "Early name"]] + filler.prefix(3)
+                              + [["type": "summary", "summary": "Late name"]])
+        XCTAssertEqual(TranscriptReader.toolTitle(at: short, window: 200), "Late name")
+    }
+
+    func testATitleAcrossTheMiddleOfAShortTranscriptIsFound() throws {
+        let filler = (1...4).map { ["type": "user", "message": ["role": "user", "content": "Filler line \($0) of a long run"]] as [String: Any] }
+        // 421 bytes; the title line takes bytes 206–257, across the 230-byte window.
+        let url = try write([["type": "summary", "summary": "Early name"]] + filler.prefix(2)
+                            + [["type": "custom-title", "customTitle": "Chosen name"]] + filler.suffix(2))
+        XCTAssertEqual(TranscriptReader.toolTitle(at: url, window: 230), "Chosen name")
+    }
+
     func testMissingFile() {
         XCTAssertNil(TranscriptReader.firstUserPrompt(at: URL(fileURLWithPath: "/nonexistent/file.jsonl")))
     }
@@ -548,6 +623,39 @@ final class HookInstallerTests: XCTestCase {
         XCTAssertNil(try installer.readConfig(for: .codex)["hooks"])
     }
 
+    func testTheBackupIsTheFileAsItWasBeforeAIRuns() throws {
+        let installer = HookInstaller(home: home)
+        let dir = home.appendingPathComponent(".claude")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let original = Data(#"{"model":"opus"}"#.utf8)
+        try original.write(to: dir.appendingPathComponent("settings.json"))
+        let helper = URL(fileURLWithPath: "/Users/me/.airuns/bin/airuns-hook")
+        try installer.install(tool: .claudeCode, helper: helper)
+        try installer.uninstall(tool: .claudeCode)
+        try installer.install(tool: .claudeCode, helper: helper)
+        // Later installs never replace it with a file that already has AI Runs in it.
+        XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("settings.json.airuns-backup")), original)
+    }
+
+    func testAHandlerSharingAGroupWithOursIsKept() throws {
+        let installer = HookInstaller(home: home)
+        let dir = home.appendingPathComponent(".codex")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let shared: [String: Any] = ["hooks": ["Stop": [["hooks": [
+            ["type": "command", "command": "/old/path/airuns-hook codex"],
+            ["type": "command", "command": "say done"],
+        ]]]]]
+        try JSONSerialization.data(withJSONObject: shared).write(to: dir.appendingPathComponent("hooks.json"))
+        // Only one of the events AI Runs listens to is there: an older or hand-edited setup.
+        XCTAssertEqual(installer.status(for: .codex), .partiallyInstalled)
+
+        try installer.uninstall(tool: .codex)
+        let hooks = try XCTUnwrap(try installer.readConfig(for: .codex)["hooks"] as? [String: Any])
+        let stop = try XCTUnwrap(hooks["Stop"] as? [[String: Any]])
+        XCTAssertEqual((stop.first?["hooks"] as? [[String: Any]])?.compactMap { $0["command"] as? String }, ["say done"])
+        XCTAssertEqual(installer.status(for: .codex), .notInstalled)
+    }
+
     func testRefusesInvalidJSON() throws {
         let installer = HookInstaller(home: home)
         let dir = home.appendingPathComponent(".claude")
@@ -606,6 +714,12 @@ final class ActivityTests: XCTestCase {
         XCTAssertEqual(ActivityDescriber.describe(command: "./finish.sh -c 'all done'"), "Running finish.sh")
     }
 
+    func testVariablesSetForACommandAreNotItsName() {
+        XCTAssertEqual(ActivityDescriber.describe(command: "PORT=3000 node server.js"), "Running a script")
+        XCTAssertEqual(ActivityDescriber.describe(command: "LC_ALL=C DEBUG=\"app:*\" sort names.txt"), "Running sort")
+        XCTAssertEqual(ActivityDescriber.describe(command: "cd web && NODE_ENV=production ./serve.sh"), "Running serve.sh")
+    }
+
     func testToolsInWords() {
         XCTAssertEqual(ActivityDescriber.describe(toolName: "Edit", input: ["file_path": "/a/b/PanelViews.swift"]), "Editing PanelViews.swift")
         XCTAssertEqual(ActivityDescriber.describe(toolName: "Read", input: [:]), "Reading files")
@@ -625,11 +739,29 @@ final class ActivityTests: XCTestCase {
         let plan: [String: Any] = ["plan": [["step": "One", "status": "completed"], ["step": "Two", "status": "pending"]]]
         XCTAssertEqual(ActivityDescriber.progress(toolName: "update_plan", input: plan)?.summary, "1/2 · Two")
         XCTAssertNil(ActivityDescriber.progress(toolName: "Bash", input: ["command": "ls"]))
+        // Every source counts the same way; a current step without words is no current step.
+        let wordless: [String: Any] = ["todos": [["status": "in_progress"], ["content": "Next", "status": "pending"]]]
+        XCTAssertEqual(ActivityDescriber.progress(toolName: "TodoWrite", input: wordless),
+                       RunProgress(done: 0, total: 2, current: nil))
+        XCTAssertEqual(ActivityDescriber.progress(toolName: "mcp__ccd_turn__update_plan", input: ["items": [["status": "in_progress"]]]),
+                       RunProgress(done: 0, total: 1, current: nil))
+        let long = String(repeating: "step ", count: 20)
+        XCTAssertEqual(ActivityDescriber.progress(toolName: "update_plan", input: ["plan": [["step": long, "status": "pending"]]])?.current,
+                       TextUtils.truncate(long, limit: 60))
     }
 
     func testRelaySource() {
         XCTAssertEqual(TextUtils.relaySource(in: "<relay from=\"coordinator\" session=\"s1\">do it</relay>"), "coordinator")
         XCTAssertNil(TextUtils.relaySource(in: "fix the bug"))
+    }
+
+    func testRelaySourceIsReadFromTheRelayTagOnly() {
+        // A relay that names no sender came from another agent, whatever its text quotes.
+        XCTAssertEqual(TextUtils.relaySource(in: "<relay session=\"s1\">Put <a from=\"menu\"> on the link</relay>"),
+                       "another agent")
+        XCTAssertEqual(TextUtils.relaySource(in: "<relay data-from=\"x\" from=\"coordinator\">go</relay>"), "coordinator")
+        // A tag whose name only starts with "relay" is not a relay.
+        XCTAssertNil(TextUtils.relaySource(in: "<relay-note>kept by hand</relay-note> fix the bug"))
     }
 
     private func event(_ kind: EventKind, at seconds: TimeInterval, tool: AgentTool = .claudeCode,
@@ -1124,6 +1256,32 @@ final class TurnOutcomeTests: XCTestCase {
         XCTAssertEqual(judge("还没完成，接下来会继续。"), .replied)
     }
 
+    func testACompletionWordWithANegationIsNotDone() {
+        XCTAssertEqual(judge("The crash is not fixed; the stack trace points at the cache."), .replied)
+        XCTAssertEqual(judge("I haven't pushed the branch."), .replied)
+        XCTAssertEqual(judge("The change isn’t merged."), .replied)
+        XCTAssertEqual(judge("It has not yet been fully deployed."), .replied)
+        XCTAssertEqual(judge("Two of the five steps are unfinished."), .replied)
+        XCTAssertEqual(judge("测试没通过，我接着看日志。"), .replied)
+        XCTAssertEqual(judge("CI 未通过。"), .replied)
+    }
+
+    func testAQuestionMarkInCodeOrALinkIsNotAQuestion() {
+        XCTAssertEqual(judge("Fixed the crash: it now reads `user?.name` instead of force-unwrapping. All tests pass."), .done)
+        XCTAssertEqual(judge("Done. The open ones are at https://github.com/example/app/pulls?state=open."), .done)
+        // A real question around code or a link still asks.
+        XCTAssertEqual(judge("Fixed it. Should `user?.name` fall back to an empty string?"), .needsInput)
+        XCTAssertEqual(judge("Pushed. Can you open https://example.com/preview?"), .needsInput)
+    }
+
+    func testANegationElsewhereLeavesFinishedWorkDone() {
+        XCTAssertEqual(judge("Fixed the crash and pushed. Nothing else was touched."), .done)
+        XCTAssertEqual(judge("Not only fixed, it is also faster now."), .done)
+        XCTAssertEqual(judge("The fix is merged; the old flag is no longer used."), .done)
+        XCTAssertEqual(judge("已合并，没有其他改动。"), .done)
+        XCTAssertEqual(judge("修好了，不影响其他功能。"), .done)
+    }
+
     func testUnclearIsReplied() {
         XCTAssertEqual(judge("Here is a summary of the module structure and how the pieces fit."), .replied)
         XCTAssertEqual(judge(""), .replied)
@@ -1270,6 +1428,39 @@ final class AlertPlannerTests: XCTestCase {
         XCTAssertTrue(result.post.isEmpty, "DONE is off here")
         result = planner.changes(in: Array(store.sessions.values), enabled: [.done])
         XCTAssertTrue(result.post.isEmpty, "already seen")
+    }
+
+    func testANewMomentReplacesTheOldNotificationAtOnce() {
+        var store = SessionStore()
+        var planner = AlertPlanner()
+        planner.prime([])
+        let id = "claude-code:n"
+
+        store.apply(ev(.promptStart, 0))
+        store.apply(ev(.needsApproval, 5))
+        XCTAssertEqual(planner.changes(in: Array(store.sessions.values), enabled: [.approval, .input]).post.map(\.id), [id])
+
+        // The approval is turned down and the turn ends with a question.
+        store.apply(ev(.turnEnd, 9, message: "I couldn't run it. Which branch should I use?"))
+        var result = planner.changes(in: Array(store.sessions.values), enabled: [.approval, .input])
+        XCTAssertEqual(result.ended, [id], "the APPROVE banner is withdrawn")
+        XCTAssertEqual(result.post.map(\.id), [id], "and NEEDS INPUT is announced in the same pass")
+
+        // A new moment of a kind that is turned off still withdraws the old one.
+        store.apply(ev(.promptStart, 20))
+        store.apply(ev(.needsApproval, 25))
+        _ = planner.changes(in: Array(store.sessions.values), enabled: [.approval])
+        store.apply(ev(.turnEnd, 30, message: "Done. All tests pass."))
+        result = planner.changes(in: Array(store.sessions.values), enabled: [.approval])
+        XCTAssertEqual(result.ended, [id])
+        XCTAssertTrue(result.post.isEmpty, "DONE is off")
+
+        // A session that leaves the list withdraws its notification.
+        store.apply(ev(.needsApproval, 40))
+        _ = planner.changes(in: Array(store.sessions.values), enabled: [.approval])
+        result = planner.changes(in: [], enabled: [.approval])
+        XCTAssertEqual(result.ended, [id])
+        XCTAssertTrue(result.post.isEmpty)
     }
 
     func testPrimeDoesNotReplayOldNews() {
@@ -1445,6 +1636,37 @@ final class WebBridgeTests: XCTestCase {
             "site": "claude", "event": "title", "conversation": "zzz", "title": "Just opened",
         ]))))
         XCTAssertNil(store.sessions["claude-web:zzz"], "opening a page doesn't make a session")
+    }
+
+    func testATitleUpdateRenamesOnlyAndKeepsTheUsersName() throws {
+        var store = SessionStore()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        let parse = { (message: [String: Any], at: Date) throws -> AgentEvent in
+            let record = try XCTUnwrap(WebBridge.record(from: message))
+            return try XCTUnwrap(EventParser.parse(tool: record.tool, payload: record.payload, at: at,
+                                                   terminal: TerminalContext()))
+        }
+        store.apply(try parse(["site": "claude", "event": "start", "conversation": "c1",
+                               "url": "https://claude.ai/chat/c1", "prompt": "plan the trip"], t0))
+        let key = "claude-web:c1"
+        let started = try XCTUnwrap(store.sessions[key])
+
+        let long = String(repeating: "Plan ", count: 20)
+        store.apply(try parse(["site": "claude", "event": "title", "conversation": "c1", "title": long,
+                               "url": "https://claude.ai/chat/c1?x=1"], t0.addingTimeInterval(60)))
+        var session = try XCTUnwrap(store.sessions[key])
+        XCTAssertEqual(session.title, TextUtils.truncate(long, limit: 60))
+        XCTAssertEqual(session.titleSettled, true)
+        XCTAssertEqual(session.webURL, "https://claude.ai/chat/c1?x=1")
+        XCTAssertEqual(session.state, started.state, "a new title is not activity")
+        XCTAssertEqual(session.lastEventAt, started.lastEventAt)
+
+        store.rename(id: key, to: "Mine")
+        store.apply(try parse(["site": "claude", "event": "title", "conversation": "c1", "title": "Trip plan"],
+                              t0.addingTimeInterval(120)))
+        session = try XCTUnwrap(store.sessions[key])
+        XCTAssertEqual(session.title, "Mine", "the page title never replaces the user's name")
+        XCTAssertEqual(session.webURL, "https://claude.ai/chat/c1?x=1", "no URL in the update keeps the old one")
     }
 
     func testConnectorWritesManifestsOnlyForInstalledBrowsers() throws {

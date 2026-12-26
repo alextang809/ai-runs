@@ -70,7 +70,8 @@ public enum TextUtils {
         return result
     }
 
-    /// The last line of a reply worth showing as a preview, without Markdown marks.
+    /// A reply as one line for a preview: Markdown marks removed, line breaks and
+    /// runs of spaces collapsed, cut from its start to `limit`. Nil when nothing is left.
     public static func preview(of text: String?, limit: Int = 220) -> String? {
         guard let text else { return nil }
         let collapsed = plainText(text).replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
@@ -102,9 +103,13 @@ public enum TextUtils {
         return "\(hours / 24)d"
     }
 
+    /// `text` cut to `limit` characters, with "…". The cut moves back to the end
+    /// of the last whole word when that keeps more than half of it.
     public static func truncate(_ text: String, limit: Int) -> String {
         guard text.count > limit else { return text }
         let cut = text.prefix(limit)
+        // The cut fell right after a word: nothing is cut in half, so nothing more has to go.
+        if text[cut.endIndex].isWhitespace, cut.last?.isWhitespace == false { return String(cut) + "…" }
         if let space = cut.lastIndex(of: " "), cut.distance(from: cut.startIndex, to: space) > limit / 2 {
             return String(cut[..<space]) + "…"
         }
