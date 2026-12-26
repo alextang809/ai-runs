@@ -17,12 +17,12 @@ public struct RunProgress: Codable, Equatable, Sendable {
     public var isFinished: Bool { total > 0 && done >= total }
 
     /// Counts a step list: the current step is the one in progress, else the
-    /// first one not completed.
+    /// first one not completed. A step without words leaves `current` nil.
     public init(steps: [PlanStep]) {
         let current = steps.first { $0.status == PlanStep.inProgress }
             ?? steps.first { $0.status != PlanStep.completed }
         self.init(done: steps.filter { $0.status == PlanStep.completed }.count, total: steps.count,
-                  current: current.map { TextUtils.truncate($0.content, limit: 60) })
+                  current: current.flatMap { $0.content.isEmpty ? nil : TextUtils.truncate($0.content, limit: 60) })
     }
 
     /// "2/8 · Build the lens".
@@ -124,16 +124,11 @@ public enum ActivityDescriber {
             return nil
         }
         guard !items.isEmpty else { return nil }
-        func text(_ item: [String: Any]) -> String? {
-            for key in textKeys {
-                if let value = item[key] as? String, !value.isEmpty { return TextUtils.truncate(value, limit: 60) }
-            }
-            return nil
+        let steps = items.map { item in
+            PlanStep(content: textKeys.lazy.compactMap { item[$0] as? String }.first { !$0.isEmpty } ?? "",
+                     status: item["status"] as? String ?? "")
         }
-        let done = items.filter { ($0["status"] as? String) == "completed" }.count
-        let current = items.first { ($0["status"] as? String) == "in_progress" }
-            ?? items.first { ($0["status"] as? String) != "completed" }
-        return RunProgress(done: done, total: items.count, current: current.flatMap(text))
+        return RunProgress(steps: steps)
     }
 
     /// Reads a Claude desktop plan call: `{items: [{content, status}], scope}` is the
