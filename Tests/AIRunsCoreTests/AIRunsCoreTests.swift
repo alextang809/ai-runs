@@ -1336,6 +1336,26 @@ final class TurnOutcomeTests: XCTestCase {
         XCTAssertEqual(store.needsUserCount, 0)
     }
 
+    func testAModelVerdictOfDoneEndsTheWaitOnTheLifeline() throws {
+        var store = SessionStore()
+        let start = Date().addingTimeInterval(-600)
+        let message = "Here is what I looked at."
+        store.apply(AgentEvent(tool: .claudeCode, kind: .promptStart, sessionId: "m", at: start, prompt: "Look into it"))
+        store.apply(AgentEvent(tool: .claudeCode, kind: .turnEnd, sessionId: "m", at: start.addingTimeInterval(60),
+                               lastMessage: message))
+        let id = "claude-code:m"
+        XCTAssertEqual(store.sessions[id]?.outcome, .replied)
+        XCTAssertEqual(store.lifeline(for: id, now: Date()).last?.kind, .waiting)
+
+        // The on-device model decides the reply was a finished turn.
+        store.setOutcome(id: id, .done, source: .model, forMessage: message)
+        XCTAssertEqual(store.sessions[id]?.isDone, true)
+        let last = try XCTUnwrap(store.lifeline(for: id, now: Date()).last)
+        XCTAssertEqual(last.kind, .background, "nobody waits on a finished session")
+        XCTAssertEqual(last.idle, true, "and it is not work either")
+        XCTAssertNotNil(store.lifeline(for: id, now: Date()).first { $0.kind == .waiting }?.end, "the wait has ended")
+    }
+
     func testScheduledWakeUpKeepsItWorking() {
         var store = SessionStore()
         store.apply(ev(.promptStart, 0))
