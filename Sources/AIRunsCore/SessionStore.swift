@@ -869,7 +869,8 @@ public struct SessionStore: Codable, Equatable, Sendable {
 
     /// Records a better judgement of a finished turn (from the on-device model),
     /// unless the turn has moved on since.
-    public mutating func setOutcome(id: String, _ outcome: TurnOutcome, source: OutcomeSource, forMessage message: String?) {
+    public mutating func setOutcome(id: String, _ outcome: TurnOutcome, source: OutcomeSource, forMessage message: String?,
+                                    at: Date = Date()) {
         guard var session = sessions[id], session.state == .yourTurn, session.lastMessage == message,
               session.outcomeSource != .asked else { return }
         session.outcome = outcome
@@ -878,6 +879,8 @@ public struct SessionStore: Codable, Equatable, Sendable {
             session.approvalDetail = TurnClassifier.lastQuestion(in: message)
         }
         sessions[id] = session
+        // A turn judged done is no longer a wait on the user; its lifeline says so from now.
+        record(SpanMark(session), for: id, at: at)
     }
 
     public var needsUserCount: Int { sessions.values.filter { $0.needsUser }.count }
